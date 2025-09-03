@@ -11,20 +11,48 @@ import {
 } from 'lucide-react';
 
 function Dashboard() {
-  const [cohortData, setCohortData] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [dashboardStats, setDashboardStats] = useState({
+    totalPatients: 0,
+    highRiskPatients: 0,
+    mediumRiskPatients: 0,
+    lowRiskPatients: 0,
+    averageRiskScore: 0,
+    recentHighRiskPatients: []
+  });
 
-  const fetchCohortData = async () => {
+  const fetchDashboardData = async () => {
+    setLoading(true);
+    setError('');
     try {
-      setLoading(true);
-      const response = await axios.get('/api/cohort');
-      setCohortData(response.data);
+      // For now, using mock data since cohort view is being removed
+      // Replace this with actual API call when backend endpoint is ready
+      const mockStats = {
+        totalPatients: 150,
+        highRiskPatients: 12,
+        mediumRiskPatients: 38,
+        lowRiskPatients: 100,
+        averageRiskScore: 0.35,
+        recentHighRiskPatients: [
+          {
+            patient_id: '1',
+            patient_name: 'John Doe',
+            latest_risk_score: 0.85,
+            last_updated: new Date().toISOString()
+          },
+          {
+            patient_id: '2',
+            patient_name: 'Jane Smith',
+            latest_risk_score: 0.78,
+            last_updated: new Date().toISOString()
+          }
+        ]
+      };
+      setDashboardStats(mockStats);
       setLastUpdated(new Date());
-      setError('');
     } catch (err) {
-      console.error('Error fetching cohort data:', err);
       setError('Failed to load dashboard data');
     } finally {
       setLoading(false);
@@ -32,17 +60,11 @@ function Dashboard() {
   };
 
   useEffect(() => {
-    fetchCohortData();
+    fetchDashboardData();
   }, []);
 
-  // Calculate metrics
-  const totalPatients = cohortData.length;
-  const highRiskPatients = cohortData.filter(p => p.latest_risk_score > 0.7).length;
-  const mediumRiskPatients = cohortData.filter(p => p.latest_risk_score > 0.4 && p.latest_risk_score <= 0.7).length;
-  const lowRiskPatients = cohortData.filter(p => p.latest_risk_score <= 0.4).length;
-  const averageRiskScore = totalPatients > 0 
-    ? (cohortData.reduce((sum, p) => sum + p.latest_risk_score, 0) / totalPatients).toFixed(3)
-    : 0;
+  // Extract metrics from state
+  const { totalPatients, highRiskPatients, mediumRiskPatients, lowRiskPatients, averageRiskScore, recentHighRiskPatients } = dashboardStats;
 
   const getRiskLevel = (score) => {
     if (score > 0.7) return { level: 'High', color: 'text-danger-600', bg: 'bg-danger-100' };
@@ -50,10 +72,7 @@ function Dashboard() {
     return { level: 'Low', color: 'text-success-600', bg: 'bg-success-100' };
   };
 
-  const recentHighRiskPatients = cohortData
-    .filter(p => p.latest_risk_score > 0.7)
-    .sort((a, b) => b.latest_risk_score - a.latest_risk_score)
-    .slice(0, 5);
+  // recentHighRiskPatients is now part of dashboardStats
 
   if (loading) {
     return (
@@ -95,7 +114,7 @@ function Dashboard() {
               </p>
             )}
             <button
-              onClick={fetchCohortData}
+              onClick={fetchDashboardData}
               disabled={loading}
               className="btn-outline flex items-center space-x-2"
             >

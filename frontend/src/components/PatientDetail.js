@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import axios from 'axios';
+import { patientAPI } from '../utils/api';
+import HealthResults from './HealthResults';
 import {
   LineChart,
   Line,
@@ -38,11 +40,14 @@ function PatientDetail() {
   const [patientData, setPatientData] = useState(null);
   const [riskPrediction, setRiskPrediction] = useState(null);
   const [recommendations, setRecommendations] = useState(null);
+  const [realtimeAssessment, setRealtimeAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [predicting, setPredicting] = useState(false);
   const [explaining, setExplaining] = useState(false);
+  const [assessmentLoading, setAssessmentLoading] = useState(false);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('vitals');
+  const [showRealtimeView, setShowRealtimeView] = useState(false);
 
   const fetchPatientData = async () => {
     try {
@@ -78,9 +83,30 @@ function PatientDetail() {
       setRecommendations(response.data);
     } catch (err) {
       console.error('Error explaining risk:', err);
-      setError('Failed to generate recommendations');
+      setError('Failed to explain risk');
     } finally {
       setExplaining(false);
+    }
+  };
+
+  const fetchRealtimeAssessment = async () => {
+    try {
+      setAssessmentLoading(true);
+      const response = await patientAPI.getRealtimeAssessment(patientId);
+      setRealtimeAssessment(response.data);
+      setError('');
+    } catch (err) {
+      console.error('Error fetching real-time assessment:', err);
+      setError('Failed to load real-time assessment');
+    } finally {
+      setAssessmentLoading(false);
+    }
+  };
+
+  const toggleRealtimeView = () => {
+    setShowRealtimeView(!showRealtimeView);
+    if (!showRealtimeView && !realtimeAssessment) {
+      fetchRealtimeAssessment();
     }
   };
 
@@ -272,6 +298,14 @@ function PatientDetail() {
           </div>
           <div className="flex items-center space-x-4">
             <button
+              onClick={toggleRealtimeView}
+              disabled={!patientData}
+              className={`btn-outline flex items-center space-x-2 ${showRealtimeView ? 'bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300' : ''}`}
+            >
+              <Activity className="h-4 w-4" />
+              <span>{showRealtimeView ? 'Hide' : 'Show'} Real-time Assessment</span>
+            </button>
+            <button
               onClick={exportToPDF}
               disabled={!patientData}
               className="btn-outline flex items-center space-x-2"
@@ -293,6 +327,47 @@ function PatientDetail() {
         {error && (
           <div className="bg-danger-50 dark:bg-danger-900/20 border border-danger-200 dark:border-danger-800 rounded-md p-4 mb-6">
             <p className="text-danger-700 dark:text-danger-300">{error}</p>
+          </div>
+        )}
+
+        {/* Real-time Assessment Section */}
+        {showRealtimeView && (
+          <div className="mb-6">
+            <div className="card p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center space-x-3">
+                  <Activity className="h-6 w-6 text-primary-600" />
+                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+                    Real-time Health Assessment
+                  </h2>
+                </div>
+                {assessmentLoading && (
+                  <div className="flex items-center space-x-2 text-gray-500">
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                    <span className="text-sm">Loading assessment...</span>
+                  </div>
+                )}
+              </div>
+              
+              {realtimeAssessment ? (
+                <HealthResults 
+                  healthData={realtimeAssessment} 
+                  showTitle={false}
+                />
+              ) : assessmentLoading ? (
+                <div className="animate-pulse space-y-4">
+                  <div className="h-32 bg-gray-200 dark:bg-gray-700 rounded"></div>
+                  <div className="h-24 bg-gray-200 dark:bg-gray-700 rounded"></div>
+                </div>
+              ) : (
+                <div className="text-center py-8">
+                  <Activity className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                  <p className="text-gray-500 dark:text-gray-400">
+                    Click "Show Real-time Assessment" to load comprehensive health analysis
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         )}
 

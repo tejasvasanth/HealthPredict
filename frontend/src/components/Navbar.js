@@ -29,7 +29,6 @@ function Navbar() {
 
   const navigation = [
     { name: 'Dashboard', href: '/', icon: BarChart3 },
-    { name: 'Cohort View', href: '/cohort', icon: Users },
   ];
 
   const isActive = (path) => {

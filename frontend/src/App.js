@@ -1,19 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { createClient } from '@supabase/supabase-js';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
-import CohortView from './components/CohortView';
 import PatientDetail from './components/PatientDetail';
+import HealthAssessment from './components/HealthAssessment';
 import Navbar from './components/Navbar';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import './index.css';
-
-// Initialize Supabase client
-const supabaseUrl = process.env.REACT_APP_SUPABASE_URL || 'https://cflvulgvcoqaxjatkney.supabase.co';
-const supabaseAnonKey = process.env.REACT_APP_SUPABASE_ANON_KEY || 'your_supabase_anon_key_here';
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 // Protected Route Component
 function ProtectedRoute({ children }) {
@@ -42,14 +36,15 @@ function AppLayout() {
           <Route path="/login" element={<Login />} />
           <Route path="/" element={
             <ProtectedRoute>
+              <HealthAssessment />
+            </ProtectedRoute>
+          } />
+          <Route path="/dashboard" element={
+            <ProtectedRoute>
               <Dashboard />
             </ProtectedRoute>
           } />
-          <Route path="/cohort" element={
-            <ProtectedRoute>
-              <CohortView />
-            </ProtectedRoute>
-          } />
+
           <Route path="/patient/:patientId" element={
             <ProtectedRoute>
               <PatientDetail />
@@ -66,7 +61,7 @@ function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <Router>
+        <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AppLayout />
         </Router>
       </AuthProvider>

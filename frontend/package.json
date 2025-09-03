@@ -3,18 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@supabase/supabase-js": "^2.38.4",
     "@testing-library/jest-dom": "^5.17.0",
     "@testing-library/react": "^13.4.0",
     "@testing-library/user-event": "^14.5.1",
     "axios": "^1.6.2",
-    "jspdf": "^2.5.1",
+    "jspdf": "^2.5.2",
     "lucide-react": "^0.294.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.20.1",
     "react-scripts": "5.0.1",
-    "recharts": "^2.8.0",
+    "recharts": "^2.15.4",
     "tailwindcss": "^3.3.6",
     "web-vitals": "^2.1.4"
   },
@@ -43,6 +42,7 @@
     ]
   },
   "devDependencies": {
+    "@gradio/client": "^1.17.1",
     "@types/jest": "^27.5.2",
     "@types/node": "^16.18.68",
     "@types/react": "^18.2.42",

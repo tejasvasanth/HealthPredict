@@ -48,6 +48,7 @@ export const patientAPI = {
   getData: (patientId) => api.get(`/patient/${patientId}/data`),
   predictRisk: (patientId) => api.post(`/patient/${patientId}/predict`),
   explainRisk: (patientId) => api.post(`/patient/${patientId}/explain`),
+  getRealtimeAssessment: (patientId) => api.post(`/patient/${patientId}/realtime-assessment`),
 };
 
 export const cohortAPI = {

@@ -176,8 +176,21 @@ export const storage = {
 
 // Error handling utilities
 export const getErrorMessage = (error) => {
+  if (error.response?.data?.error?.message) {
+    return error.response.data.error.message;
+  }
+  
   if (error.response?.data?.detail) {
-    return error.response.data.detail;
+    // Handle case where detail might be an array of validation errors
+    if (Array.isArray(error.response.data.detail)) {
+      return error.response.data.detail.map(err => 
+        `${err.loc?.join('.')}: ${err.msg}`
+      ).join('; ');
+    } else if (typeof error.response.data.detail === 'string') {
+      return error.response.data.detail;
+    } else {
+      return JSON.stringify(error.response.data.detail);
+    }
   }
   
   if (error.response?.data?.message) {

@@ -71,7 +71,7 @@ export function AuthProvider({ children }) {
       console.error('Login error:', error);
       return { 
         success: false, 
-        error: error.response?.data?.detail || 'Login failed' 
+        error: error.response?.data?.error?.message || error.response?.data?.detail || 'Login failed' 
       };
     }
   };

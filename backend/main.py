@@ -14,7 +14,7 @@ import asyncio
 import json
 import jwt
 import google.generativeai as genai
-from supabase import create_client, Client
+# Removed Supabase dependency
 import logging
 import traceback
 import time
@@ -28,7 +28,14 @@ import redis
 import re
 import bleach
 from backup_system import BackupSystem
+import requests
+
+# Import the model
+from model import RiskPredictionModel
+import pickle
+import os
 from user_management import user_manager, User, CreateUserRequest, UpdateUserRequest, ChangePasswordRequest, UserRole, Permission, require_permission
+from medgemma_service import medgemma_service
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
@@ -200,7 +207,12 @@ async def global_exception_handler(request: Request, exc: Exception):
         status_code = exc.status_code
     elif isinstance(exc, ValidationError):
         error_type = "VALIDATION_ERROR"
-        message = "Invalid input data"
+        # Format validation errors into a readable message
+        error_messages = []
+        for error in exc.errors():
+            field = '.'.join(str(loc) for loc in error['loc'])
+            error_messages.append(f"{field}: {error['msg']}")
+        message = "Validation failed: " + "; ".join(error_messages)
         status_code = 422
     elif isinstance(exc, asyncpg.PostgresError):
         error_type = "DATABASE_ERROR"
@@ -262,21 +274,11 @@ app.add_middleware(
 # Environment variables
 DATABASE_URL = os.getenv("DATABASE_URL")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
+# Removed Supabase environment variables
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "your-secret-key")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 
-# Initialize Supabase client (optional)
-supabase: Client = None
-if SUPABASE_URL and SUPABASE_ANON_KEY:
-    try:
-        supabase = create_client(SUPABASE_URL, SUPABASE_ANON_KEY)
-        logger.info("Supabase client initialized successfully")
-    except Exception as e:
-        logger.warning(f"Failed to initialize Supabase client: {e}")
-else:
-    logger.info("Supabase credentials not provided, skipping initialization")
+# Removed Supabase client initialization
 
 # Initialize Gemini AI
 genai.configure(api_key=GEMINI_API_KEY)
@@ -388,6 +390,84 @@ class CohortRiskScore(BaseModel):
     latest_risk_score: float
     last_updated: date
 
+class HealthMetrics(BaseModel):
+    """Model for collecting comprehensive health metrics from user input"""
+    # Basic Demographics
+    age: int = Field(..., ge=1, le=120, description="Age in years")
+    gender: str = Field(..., description="Gender (male/female)")
+    height: float = Field(..., ge=0.5, le=3.0, description="Height in meters")
+    weight: float = Field(..., ge=20, le=300, description="Weight (kg)")
+    
+    # Vital Signs
+    systolic_bp: float = Field(..., ge=70, le=250, description="Systolic blood pressure (mmHg)")
+    diastolic_bp: float = Field(..., ge=40, le=150, description="Diastolic blood pressure (mmHg)")
+    heart_rate: float = Field(..., ge=30, le=200, description="Heart rate (bpm)")
+    
+    # Laboratory Values
+    glucose: float = Field(..., ge=50, le=500, description="Blood glucose (mg/dL)")
+    cholesterol: float = Field(..., ge=100, le=500, description="Total cholesterol (mg/dL)")
+    creatinine: float = Field(..., ge=0.3, le=10.0, description="Serum creatinine (mg/dL)")
+    hba1c: float = Field(..., ge=3.0, le=15.0, description="HbA1c (%)")
+    
+    # General Health Assessment
+    general_health: str = Field("Good", description="General health status (Excellent/Very good/Good/Fair/Poor)")
+    
+    # Medical History - Cardiovascular
+    had_heart_attack: bool = Field(False, description="History of heart attack")
+    had_angina: bool = Field(False, description="History of angina")
+    had_stroke: bool = Field(False, description="History of stroke")
+    
+    # Medical History - Chronic Conditions
+    had_diabetes: str = Field("No", description="Diabetes status (Yes/No/No, pre-diabetes or borderline diabetes)")
+    had_asthma: bool = Field(False, description="History of asthma")
+    had_copd: bool = Field(False, description="History of COPD")
+    had_kidney_disease: bool = Field(False, description="History of kidney disease")
+    had_arthritis: bool = Field(False, description="History of arthritis")
+    had_skin_cancer: bool = Field(False, description="History of skin cancer")
+    had_depressive_disorder: bool = Field(False, description="History of depressive disorder")
+    
+    # Functional Status
+    deaf_or_hard_of_hearing: bool = Field(False, description="Deaf or hard of hearing")
+    blind_or_vision_difficulty: bool = Field(False, description="Blind or vision difficulty")
+    difficulty_concentrating: bool = Field(False, description="Difficulty concentrating or remembering")
+    difficulty_walking: bool = Field(False, description="Difficulty walking or climbing stairs")
+    difficulty_dressing_bathing: bool = Field(False, description="Difficulty dressing or bathing")
+    difficulty_errands: bool = Field(False, description="Difficulty doing errands alone")
+    
+    # Lifestyle Factors
+    smoker_status: str = Field("Never smoked", description="Smoking status (Never smoked/Former smoker/Current smoker)")
+    ecigarette_usage: str = Field("Never used e-cigarettes in my entire life", description="E-cigarette usage")
+    alcohol_drinkers: bool = Field(False, description="Regular alcohol consumption")
+    
+    # Preventive Care
+    chest_scan: bool = Field(False, description="Had chest scan in past year")
+    hiv_testing: bool = Field(False, description="Had HIV testing")
+    flu_vax_last_12: bool = Field(False, description="Flu vaccination in last 12 months")
+    pneumo_vax_ever: bool = Field(False, description="Ever received pneumonia vaccination")
+    tetanus_last_10_tdap: str = Field("No", description="Tetanus vaccination status in last 10 years")
+    high_risk_last_year: bool = Field(False, description="High risk exposure in last year")
+    
+    # Race/Ethnicity (optional for model)
+    race_ethnicity_category: str = Field("Not specified", description="Race/ethnicity category")
+    
+    # Medication Adherence
+    medication_adherence: float = Field(0.8, ge=0.0, le=1.0, description="Medication adherence (0-1)")
+    
+    # Previous metrics for time-based delta calculations (optional)
+    previous_metrics: Optional[Dict[str, Any]] = Field(None, description="Previous health metrics for calculating deltas")
+
+class HealthAssessmentResponse(BaseModel):
+    """Response model for comprehensive health assessment"""
+    risk_probability: float
+    risk_level: str
+    risk_color: str
+    metric_analysis: Dict[str, Any]
+    insights: List[str]
+    deterioration_score_90_day: Dict[str, Any]
+    feature_importance: Optional[Dict[str, float]]
+    input_metrics: Dict[str, Any]
+    medgemma_recommendations: Optional[Dict[str, Any]] = None
+
 # Database connection
 async def get_db_connection():
     return await asyncpg.connect(DATABASE_URL)
@@ -410,18 +490,77 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 async def load_model():
     global ml_model
     try:
-        with open("model.pkl", "rb") as f:
-            ml_model = pickle.load(f)
-        logger.info("ML model loaded successfully")
-    except FileNotFoundError:
-        logger.warning("model.pkl not found. Creating a dummy model for testing.")
-        # Create a dummy model for testing purposes
-        from sklearn.ensemble import RandomForestClassifier
-        ml_model = RandomForestClassifier(n_estimators=10, random_state=42)
-        # Fit with dummy data
-        X_dummy = np.random.rand(100, 10)
-        y_dummy = np.random.randint(0, 2, 100)
-        ml_model.fit(X_dummy, y_dummy)
+        # Try to load our trained model first
+        model_path = "trained_model.pkl"
+        if os.path.exists(model_path):
+            ml_model = RiskPredictionModel.load_model(model_path)
+            logger.info("Trained RiskPredictionModel loaded successfully from trained_model.pkl")
+        else:
+            # Create model instance without training to avoid startup hang
+            logger.warning("trained_model.pkl not found. Creating model instance...")
+            ml_model = RiskPredictionModel()
+            logger.info("RiskPredictionModel instance created (will train on first prediction)")
+    except Exception as e:
+        logger.error(f"Error loading model: {e}")
+        # Create a basic model instance
+        ml_model = RiskPredictionModel()
+        logger.info("Basic RiskPredictionModel instance created")
+
+def convert_patient_data_to_metrics(patient_data):
+    """Convert patient data to health metrics format for RiskPredictionModel"""
+    # Get latest vitals and labs
+    latest_vitals = patient_data.vitals[-1] if patient_data.vitals else {}
+    latest_labs = patient_data.labs[-1] if patient_data.labs else {}
+    
+    # Extract blood pressure
+    bp = latest_vitals.get('blood_pressure', {})
+    systolic = bp.get('systolic', 120)
+    diastolic = bp.get('diastolic', 80)
+    
+    # Create health metrics dictionary
+    health_metrics = {
+        'age': patient_data.age,
+        'gender': patient_data.gender,
+        'height': 1.7,  # Default height in meters
+        'weight': latest_vitals.get('weight', 70),
+        'systolic_bp': systolic,
+        'diastolic_bp': diastolic,
+        'heart_rate': latest_vitals.get('heart_rate', 70),
+        'glucose': latest_vitals.get('glucose', latest_labs.get('glucose', 100)),
+        'cholesterol': latest_labs.get('cholesterol', 200),
+        'creatinine': latest_labs.get('creatinine', 1.0),
+        'hba1c': latest_labs.get('hba1c', 5.5),
+        'general_health': 'Good',
+        'had_heart_attack': False,
+        'had_angina': False,
+        'had_stroke': False,
+        'had_diabetes': 'No',
+        'had_asthma': False,
+        'had_copd': False,
+        'had_kidney_disease': False,
+        'had_arthritis': False,
+        'had_skin_cancer': False,
+        'had_depressive_disorder': False,
+        'deaf_or_hard_of_hearing': False,
+        'blind_or_vision_difficulty': False,
+        'difficulty_concentrating': False,
+        'difficulty_walking': False,
+        'difficulty_dressing_bathing': False,
+        'difficulty_errands': False,
+        'smoker_status': 'Never smoked',
+        'ecigarette_usage': 'Never used e-cigarettes in my entire life',
+        'alcohol_drinkers': False,
+        'chest_scan': False,
+        'hiv_testing': False,
+        'flu_vax_last_12': False,
+        'pneumo_vax_ever': False,
+        'tetanus_last_10_tdap': 'No',
+        'high_risk_last_year': False,
+        'race_ethnicity_category': 'Not specified',
+        'medication_adherence': 0.8
+    }
+    
+    return health_metrics
 
 # Helper function to prepare features for ML model
 def prepare_features(vitals_data, labs_data, medications_data):
@@ -598,18 +737,25 @@ async def predict_risk(request: Request, patient_id: str, current_user: User = D
     # Get patient data
     patient_data = await get_patient_data(request, validated_patient_id, current_user)
     
-    # Prepare features
-    features = prepare_features(patient_data.vitals, patient_data.labs, patient_data.medications)
-    
-    # Make prediction
+    # Make prediction using our trained RiskPredictionModel
     try:
-        if hasattr(ml_model, 'predict_proba'):
-            risk_score = float(ml_model.predict_proba(features)[0][1])  # Probability of positive class
+        if isinstance(ml_model, RiskPredictionModel):
+            # Convert patient data to health metrics format
+            health_metrics = convert_patient_data_to_metrics(patient_data)
+            
+            # Get comprehensive assessment
+            assessment = ml_model.comprehensive_health_assessment(health_metrics)
+            risk_score = float(assessment['risk_probability'])
         else:
-            risk_score = float(ml_model.predict(features)[0])
+            # Fallback for other model types
+            features = prepare_features(patient_data.vitals, patient_data.labs, patient_data.medications)
+            if hasattr(ml_model, 'predict_proba'):
+                risk_score = float(ml_model.predict_proba(features)[0][1])
+            else:
+                risk_score = float(ml_model.predict(features)[0])
     except Exception as e:
         logger.error(f"Prediction error: {str(e)}")
-        # Fallback to a simple risk calculation based on features
+        # Fallback to a simple risk calculation
         risk_score = min(0.9, max(0.1, np.random.random()))
     
     # Check for critical risk score and send alert if necessary
@@ -1405,6 +1551,199 @@ async def generate_report(request: Request, report_type: str, current_user: str 
         raise HTTPException(status_code=500, detail=f"Failed to generate {report_type} report")
     finally:
         await conn.close()
+
+# Initialize the health prediction model
+health_model = None
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize the health prediction model on startup"""
+    global health_model
+    try:
+        health_model = RiskPredictionModel()
+        # Create model instance without training to avoid startup hang
+        logger.info("Health prediction model initialized (will train on first use)")
+    except Exception as e:
+        logger.error(f"Failed to initialize health model: {e}")
+        health_model = None
+
+@app.post("/api/health/assess", response_model=HealthAssessmentResponse)
+async def assess_health(health_metrics: HealthMetrics):
+    """Assess health metrics and provide comprehensive analysis"""
+    if ml_model is None or not isinstance(ml_model, RiskPredictionModel):
+        raise HTTPException(status_code=503, detail="Health prediction model not available")
+    
+    try:
+        # Convert Pydantic model to dict
+        metrics_dict = health_metrics.dict()
+        
+        # Extract previous metrics if provided
+        previous_metrics = metrics_dict.pop('previous_metrics', None)
+        
+        # Get comprehensive assessment from the model
+        assessment = ml_model.comprehensive_health_assessment(metrics_dict, previous_metrics)
+        
+        # Get Medgemma recommendations
+        medgemma_recommendations = await get_medgemma_recommendations(assessment, metrics_dict)
+        assessment['medgemma_recommendations'] = medgemma_recommendations
+        
+        return HealthAssessmentResponse(**assessment)
+        
+    except Exception as e:
+        logger.error(f"Health assessment error: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to assess health metrics: {str(e)}")
+
+@app.post("/api/patient/{patient_id}/realtime-assessment", response_model=HealthAssessmentResponse)
+@limiter.limit("20/minute")
+async def get_realtime_assessment(request: Request, patient_id: str, current_user: str = Depends(get_current_user)):
+    """Get real-time comprehensive health assessment for a specific patient"""
+    try:
+        validated_patient_id = validate_patient_id(patient_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
+    if ml_model is None or not isinstance(ml_model, RiskPredictionModel):
+        raise HTTPException(status_code=503, detail="Health prediction model not available")
+    
+    try:
+        # Get patient data
+        patient_data = await get_patient_data(request, validated_patient_id, current_user)
+        
+        # Convert to health metrics format
+        health_metrics = convert_patient_data_to_metrics(patient_data)
+        
+        # Get comprehensive assessment
+        assessment = ml_model.comprehensive_health_assessment(health_metrics)
+        
+        # Get Medgemma recommendations
+        medgemma_recommendations = await get_medgemma_recommendations(assessment, health_metrics)
+        assessment['medgemma_recommendations'] = medgemma_recommendations
+        
+        # Log assessment request
+        await log_audit_event(
+            current_user, 
+            "REALTIME_ASSESSMENT", 
+            f"patient:{validated_patient_id}",
+            {
+                "risk_probability": assessment['risk_probability'],
+                "risk_level": assessment['risk_level'],
+                "ip_address": request.client.host if request.client else "unknown"
+            }
+        )
+        
+        return HealthAssessmentResponse(**assessment)
+        
+    except Exception as e:
+        logger.error(f"Real-time assessment error for patient {validated_patient_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate real-time assessment: {str(e)}")
+
+@app.post("/api/health/train")
+async def retrain_model(use_real_data: bool = True):
+    """Retrain the health prediction model"""
+    global health_model
+    
+    try:
+        if health_model is None:
+            health_model = RiskPredictionModel()
+        
+        health_model.train(use_real_data=use_real_data)
+        
+        return {
+            "success": True,
+            "message": f"Model retrained successfully with {'real' if use_real_data else 'synthetic'} data",
+            "timestamp": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"Model retraining error: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to retrain model: {str(e)}")
+
+async def get_medgemma_recommendations(assessment: Dict[str, Any], health_metrics: Dict[str, Any]) -> Dict[str, Any]:
+    """Get recommendations from MedGemma based on health assessment"""
+    try:
+        # Prepare patient data for MedGemma service
+        patient_data = {
+            "age": health_metrics.get('age'),
+            "gender": health_metrics.get('gender'),
+            "bmi": calculate_bmi(health_metrics.get('weight', 70), health_metrics.get('height', 1.7)),
+            "blood_pressure": f"{health_metrics.get('systolic_bp')}/{health_metrics.get('diastolic_bp')}",
+            "heart_rate": health_metrics.get('heart_rate'),
+            "glucose": health_metrics.get('glucose'),
+            "cholesterol": health_metrics.get('cholesterol'),
+            "creatinine": health_metrics.get('creatinine'),
+            "hba1c": health_metrics.get('hba1c'),
+            "risk_level": assessment.get('risk_level'),
+            "risk_probability": assessment.get('risk_probability'),
+            "deterioration_risk": assessment.get('deterioration_score_90_day', {}).get('score', 0),
+            "insights": assessment.get('insights', []),
+            "smoking": health_metrics.get('smoking_status', 'Unknown'),
+            "exercise_frequency": health_metrics.get('exercise_frequency', 'Unknown'),
+            "chronic_conditions": get_chronic_conditions_from_metrics(health_metrics)
+        }
+        
+        # Use MedGemma service to generate recommendations
+        result = await medgemma_service.generate_recommendations(patient_data)
+        
+        return result
+        
+    except Exception as e:
+        logger.error(f"MedGemma recommendation error: {e}")
+        return {
+            "success": False,
+            "recommendations": "Unable to generate personalized recommendations at this time. Please consult with a healthcare provider for personalized advice.",
+            "error": str(e),
+            "generated_at": datetime.utcnow().isoformat()
+        }
+
+def calculate_bmi(weight: float, height: float) -> float:
+    """Calculate BMI from weight (kg) and height (m)"""
+    if height <= 0:
+        return 25.0  # Default BMI
+    return round(weight / (height ** 2), 1)
+
+def get_chronic_conditions_from_metrics(health_metrics: Dict[str, Any]) -> List[str]:
+    """Extract chronic conditions from health metrics"""
+    conditions = []
+    
+    # Check for diabetes indicators
+    if health_metrics.get('hba1c', 0) >= 6.5 or health_metrics.get('glucose', 0) >= 126:
+        conditions.append('Diabetes')
+    
+    # Check for hypertension
+    if health_metrics.get('systolic_bp', 0) >= 140 or health_metrics.get('diastolic_bp', 0) >= 90:
+        conditions.append('Hypertension')
+    
+    # Check for high cholesterol
+    if health_metrics.get('cholesterol', 0) >= 240:
+        conditions.append('High Cholesterol')
+    
+    # Check for kidney disease indicators
+    if health_metrics.get('creatinine', 0) >= 1.5:
+        conditions.append('Chronic Kidney Disease')
+    
+    # Check medical history flags
+    if health_metrics.get('had_heart_attack'):
+        conditions.append('Previous Heart Attack')
+    if health_metrics.get('had_angina'):
+        conditions.append('Angina')
+    if health_metrics.get('had_stroke'):
+        conditions.append('Previous Stroke')
+    if health_metrics.get('has_diabetes'):
+        conditions.append('Diabetes')
+    if health_metrics.get('has_copd'):
+        conditions.append('COPD')
+    if health_metrics.get('has_arthritis'):
+        conditions.append('Arthritis')
+    if health_metrics.get('has_kidney_disease'):
+        conditions.append('Kidney Disease')
+    if health_metrics.get('has_skin_cancer'):
+        conditions.append('Skin Cancer')
+    if health_metrics.get('has_other_cancer'):
+        conditions.append('Cancer')
+    if health_metrics.get('has_depression'):
+        conditions.append('Depression')
+    
+    return list(set(conditions))  # Remove duplicates
 
 if __name__ == "__main__":
     import uvicorn
