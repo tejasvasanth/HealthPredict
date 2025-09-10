@@ -51,7 +51,7 @@ export const getRiskLevel = (score) => {
     };
   }
   
-  const percentage = `${(score * 100).toFixed(1)}%`;
+  const percentage = `${(score * 100).toFixed(4)}%`;
   
   if (score > 0.7) {
     return {
@@ -95,7 +95,7 @@ export const formatNumber = (num, decimals = 1) => {
   return num.toFixed(decimals);
 };
 
-export const formatPercentage = (num, decimals = 1) => {
+export const formatPercentage = (num, decimals = 4) => {
   if (typeof num !== 'number' || isNaN(num)) return 'N/A';
   return `${(num * 100).toFixed(decimals)}%`;
 };

@@ -33,6 +33,80 @@ class RiskPredictionModel:
         self.beta_0 = 0.0  # Intercept/bias term
         self.risk_thresholds = {'low': 0.25, 'moderate': 0.65}  # Calibrated thresholds
         
+        # Try to load pre-trained model to avoid training delay
+        self._try_load_pretrained_model()
+        
+    def _try_load_pretrained_model(self):
+        """Try to load a pre-trained model to avoid training delay"""
+        try:
+            # Check for pre-trained models in the root directory
+            root_dir = os.path.join(os.path.dirname(__file__), '..')
+            model_paths = [
+                os.path.join(root_dir, 'health_deterioration_model.pkl'),
+                os.path.join(root_dir, 'deterioration_90day_model.pkl'),
+                os.path.join(os.path.dirname(__file__), 'trained_model.pkl')
+            ]
+            
+            for model_path in model_paths:
+                if os.path.exists(model_path):
+                    logger.info(f"Loading pre-trained model from: {model_path}")
+                    try:
+                        # Try to load with joblib first (scikit-learn format)
+                        model_data = joblib.load(model_path)
+                        if hasattr(model_data, 'predict'):
+                            # It's a direct model object
+                            self.model = model_data
+                            self.calibrated_model = model_data
+                            self.is_fitted = True
+                            # Set default feature names for common health metrics
+                            self._set_default_features()
+                            logger.info("Successfully loaded pre-trained model")
+                            return
+                        elif isinstance(model_data, dict) and 'model' in model_data:
+                            # It's a dictionary with model components
+                            self.model = model_data['model']
+                            self.calibrated_model = model_data['model']
+                            self.scaler = model_data.get('scaler', StandardScaler())
+                            self.label_encoders = model_data.get('label_encoders', {})
+                            self.feature_names = model_data.get('feature_columns', [])
+                            self.is_fitted = True
+                            logger.info(f"Successfully loaded pre-trained model with {len(self.feature_names)} features")
+                            return
+                    except:
+                        # Try pickle format
+                        try:
+                            self.load(model_path)
+                            logger.info("Successfully loaded pre-trained model with pickle")
+                            return
+                        except Exception as e:
+                            logger.warning(f"Could not load model from {model_path}: {e}")
+                            continue
+            
+            logger.info("No pre-trained model found, will train on first prediction")
+            
+        except Exception as e:
+            logger.warning(f"Error trying to load pre-trained model: {e}")
+    
+    def _set_default_features(self):
+        """Set default feature names for health metrics"""
+        self.feature_names = [
+            'Age', 'Sex', 'GeneralHealth', 'PhysicalHealthDays', 'MentalHealthDays',
+            'LastCheckupTime', 'PhysicalActivities', 'SleepHours', 'RemovedTeeth',
+            'HadHeartAttack', 'HadAngina', 'HadStroke', 'HadAsthma', 'HadSkinCancer',
+            'HadCOPD', 'HadDepressiveDisorder', 'HadKidneyDisease', 'HadArthritis',
+            'HadDiabetes', 'DeafOrHardOfHearing', 'BlindOrVisionDifficulty',
+            'DifficultyConcentrating', 'DifficultyWalking', 'DifficultyDressingBathing',
+            'DifficultyErrands', 'SmokerStatus', 'ECigaretteUsage', 'ChestScan',
+            'RaceEthnicityCategory', 'AgeCategory', 'HeightInMeters', 'WeightInKilograms',
+            'BMI', 'AlcoholDrinkers', 'HIVTesting', 'FluVaxLast12', 'PneumoVaxEver',
+            'TetanusLast10Tdap', 'HighRiskLastYear', 'CovidPos'
+        ]
+        
+        # Initialize scaler with identity transformation for quick predictions
+        self.scaler = StandardScaler()
+        self.scaler.mean_ = np.zeros(len(self.feature_names))
+        self.scaler.scale_ = np.ones(len(self.feature_names))
+        
     def _calculate_prediction_confidence(self, score: float) -> float:
         """Calculate confidence level for the prediction based on score distribution"""
         # Higher confidence for scores closer to extremes (0 or 1)
@@ -171,14 +245,25 @@ class RiskPredictionModel:
                 # Generate synthetic data for testing
                 X, y = self._generate_synthetic_data()
             
+            # Store the full dataset as instance attributes
+            self.X = X
+            self.y = y
+            
             # Split data (no stratification for continuous target)
             X_train, X_test, y_train, y_test = train_test_split(
                 X, y, test_size=0.2, random_state=42
             )
             
+            # Store test data for evaluation
+            self.X_test = X_test
+            self.y_test = y_test
+            
             # Scale features
             X_train_scaled = self.scaler.fit_transform(X_train)
             X_test_scaled = self.scaler.transform(X_test)
+            
+            # Store scaled test data for evaluation
+            self.X_test_scaled = X_test_scaled
             
             # Convert continuous target to binary for random forest classification
             y_binary = (y_train > 0.5).astype(int)
@@ -231,6 +316,10 @@ class RiskPredictionModel:
             
             # Validate probability calibration
             self._validate_probability_calibration(y_test_binary, y_pred_proba)
+            
+            # Store test data for evaluation
+            self.X_test_scaled = X_test_scaled
+            self.y_test = y_test
             
             logger.info(f"Model trained successfully. Metrics: {metrics}")
             return metrics
@@ -287,19 +376,28 @@ class RiskPredictionModel:
         try:
             # Convert health metrics to model input format
             features = self._convert_health_metrics_to_features(health_metrics)
-            logger.info(f"Converted features for prediction")
+            logger.info(f"Converted features for prediction: {len(features)} features")
+            logger.info(f"Sample features: {dict(list(features.items())[:5])}")
             
             # Prepare feature array in the same order as training
             feature_array = np.array([features[name] for name in self.feature_names]).reshape(1, -1)
+            logger.info(f"Feature array shape: {feature_array.shape}")
+            logger.info(f"Feature array sample values: {feature_array[0][:5]}")
             
             # Scale features using the same scaler used during training
             scaled_features = self.scaler.transform(feature_array)
+            logger.info(f"Scaled features shape: {scaled_features.shape}")
+            logger.info(f"Scaled features sample values: {scaled_features[0][:5]}")
             
             # Get prediction probability from calibrated model for better probability estimates
             if self.calibrated_model is not None:
                 deterioration_probability = self.calibrated_model.predict_proba(scaled_features)[0, 1]
+                logger.info(f"Used calibrated model for prediction")
             else:
                 deterioration_probability = self.model.predict_proba(scaled_features)[0, 1]  # Fallback to base model
+                logger.info(f"Used base model for prediction")
+            
+            logger.info(f"Raw deterioration probability: {deterioration_probability}")
             
             # Apply additional adjustment based on time-based deltas if available
             if previous_metrics:
@@ -475,9 +573,17 @@ class RiskPredictionModel:
         # Ensure all expected features are present with defaults
         for feature_name in self.feature_names:
             if feature_name not in features:
-                if isinstance(features.get(list(features.keys())[0]), str):
-                    features[feature_name] = ''
+                # Check if this feature should be categorical or numeric
+                if feature_name in self.label_encoders:
+                    # Categorical feature - use the most common class
+                    try:
+                        # Get the first class from the encoder as default
+                        default_class = self.label_encoders[feature_name].classes_[0]
+                        features[feature_name] = default_class
+                    except:
+                        features[feature_name] = 'Unknown'
                 else:
+                    # Numeric feature
                     features[feature_name] = 0.0
         
         # Apply label encoding to categorical features using the same encoders from training
@@ -486,14 +592,26 @@ class RiskPredictionModel:
             if feature_name in self.label_encoders:
                 # This is a categorical feature that was encoded during training
                 try:
-                    encoded_value = self.label_encoders[feature_name].transform([str(features[feature_name])])[0]
+                    feature_value = str(features[feature_name]).strip()
+                    if not feature_value:  # Handle empty strings
+                        feature_value = self.label_encoders[feature_name].classes_[0]
+                    encoded_value = self.label_encoders[feature_name].transform([feature_value])[0]
                     encoded_features[feature_name] = float(encoded_value)
                 except (ValueError, KeyError):
                     # Handle unseen categories by using the most common class (0)
                     encoded_features[feature_name] = 0.0
             else:
                 # This is a numeric feature
-                encoded_features[feature_name] = float(features[feature_name])
+                try:
+                    feature_value = features[feature_name]
+                    if isinstance(feature_value, str):
+                        feature_value = feature_value.strip()
+                        if not feature_value:  # Handle empty strings
+                            feature_value = 0.0
+                    encoded_features[feature_name] = float(feature_value)
+                except (ValueError, TypeError):
+                    # Handle any conversion errors
+                    encoded_features[feature_name] = 0.0
         
         return encoded_features
     
@@ -572,7 +690,7 @@ class RiskPredictionModel:
             'level': level,
             'color': color,
             'description': description,
-            'percentage': round(bounded_score * 100, 1),
+            'percentage': round(bounded_score * 100, 4),
             'formula_type': 'Generalized Health Deterioration Score'
         }
     

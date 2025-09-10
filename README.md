@@ -227,6 +227,7 @@ ai-risk-prediction-engine/
 | `JWT_SECRET_KEY` | JWT signing secret | ✅ |
 | `JWT_ALGORITHM` | JWT algorithm (default: HS256) | ❌ |
 | `JWT_EXPIRATION_HOURS` | Token expiration (default: 24) | ❌ |
+| `ADMIN_DEFAULT_PASSWORD` | Default admin password | ✅ |
 | `FASTAPI_HOST` | Backend host (default: 0.0.0.0) | ❌ |
 | `FASTAPI_PORT` | Backend port (default: 8000) | ❌ |
 | `REACT_PORT` | Frontend port (default: 3000) | ❌ |

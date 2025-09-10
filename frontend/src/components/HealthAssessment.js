@@ -4,24 +4,24 @@ import { useAuth } from '../contexts/AuthContext';
 import HealthResults from './HealthResults';
 
 const HealthAssessment = () => {
-  const { user } = useAuth();
+  const { user, markAssessmentCompleted } = useAuth();
   const [healthMetrics, setHealthMetrics] = useState({
     // Basic Demographics
-    age: '',
-    gender: '',
-    height: '',
-    weight: '',
+    age: '35',
+    gender: 'Male',
+    height: '1.75',
+    weight: '70',
     
     // Vital Signs
-    systolic_bp: '',
-    diastolic_bp: '',
-    heart_rate: '',
+    systolic_bp: '120',
+    diastolic_bp: '80',
+    heart_rate: '72',
     
     // Laboratory Values
-    glucose: '',
-    cholesterol: '',
-    creatinine: '',
-    hba1c: '',
+    glucose: '90',
+    cholesterol: '180',
+    creatinine: '1.0',
+    hba1c: '5.5',
     
     // General Health Assessment
     general_health: 'Good',
@@ -87,6 +87,22 @@ const HealthAssessment = () => {
     setError(null);
 
     try {
+      // Validate required fields
+      const requiredFields = [
+        'age', 'gender', 'height', 'weight', 'systolic_bp', 'diastolic_bp', 
+        'heart_rate', 'glucose', 'cholesterol', 'creatinine', 'hba1c'
+      ];
+      
+      const missingFields = requiredFields.filter(field => 
+        !healthMetrics[field] || healthMetrics[field] === ''
+      );
+      
+      if (missingFields.length > 0) {
+        setError(`Please fill in all required fields: ${missingFields.join(', ')}`);
+        setLoading(false);
+        return;
+      }
+
       // Convert string values to numbers where needed
       const processedMetrics = {
         ...healthMetrics,
@@ -102,10 +118,32 @@ const HealthAssessment = () => {
         hba1c: parseFloat(healthMetrics.hba1c),
         medication_adherence: parseFloat(healthMetrics.medication_adherence)
       };
+      
+      // Validate numeric ranges
+      if (processedMetrics.age < 1 || processedMetrics.age > 120) {
+        setError('Age must be between 1 and 120 years');
+        setLoading(false);
+        return;
+      }
+      
+      if (processedMetrics.height < 0.5 || processedMetrics.height > 3.0) {
+        setError('Height must be between 0.5 and 3.0 meters');
+        setLoading(false);
+        return;
+      }
+      
+      if (processedMetrics.weight < 20 || processedMetrics.weight > 300) {
+        setError('Weight must be between 20 and 300 kg');
+        setLoading(false);
+        return;
+      }
 
-      const response = await axios.post('http://localhost:8000/api/health/assess', processedMetrics);
+      const response = await axios.post('http://localhost:8000/api/health/assess', processedMetrics, {
+        timeout: 120000 // 2 minutes timeout to handle model training
+      });
       setAssessment(response.data);
       setShowResults(true);
+      markAssessmentCompleted(); // Mark assessment as completed for Analysis tab access
     } catch (err) {
       console.error('Health assessment error:', err);
       console.error('Error response data:', err.response?.data);
@@ -711,7 +749,10 @@ const HealthAssessment = () => {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  Assessing...
+                  <div className="flex flex-col items-center">
+                    <span>Assessing Health...</span>
+                    <span className="text-xs mt-1 opacity-75">This may take up to 2 minutes if the model is training</span>
+                  </div>
                 </div>
               ) : (
                 'Assess Health'

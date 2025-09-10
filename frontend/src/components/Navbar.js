@@ -6,6 +6,7 @@ import {
   Activity, 
   Users, 
   BarChart3, 
+  TrendingUp,
   Moon, 
   Sun, 
   LogOut, 
@@ -29,6 +30,7 @@ function Navbar() {
 
   const navigation = [
     { name: 'Dashboard', href: '/', icon: BarChart3 },
+    { name: 'Analysis', href: '/analysis', icon: TrendingUp },
   ];
 
   const isActive = (path) => {

@@ -188,7 +188,7 @@ function PatientDetail() {
       pdf.text('Risk Assessment', margin, yPosition);
       yPosition += 15;
       pdf.setFontSize(12);
-      pdf.text(`Risk Score: ${(riskPrediction.risk_score * 100).toFixed(1)}%`, margin, yPosition);
+      pdf.text(`Risk Score: ${(riskPrediction.risk_score * 100).toFixed(4)}%`, margin, yPosition);
       yPosition += 10;
       pdf.text(`Risk Level: ${risk.level}`, margin, yPosition);
       yPosition += 10;
@@ -621,7 +621,7 @@ function PatientDetail() {
                 <div className="space-y-4">
                   <div className="text-center">
                     <div className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-                      {(riskPrediction.risk_score * 100).toFixed(1)}%
+                      {(riskPrediction.risk_score * 100).toFixed(4)}%
                     </div>
                     <div className="flex justify-center">
                       {(() => {

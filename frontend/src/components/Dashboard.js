@@ -278,7 +278,7 @@ function Dashboard() {
                             {risk.level}
                           </span>
                           <p className="text-sm font-bold text-gray-900 dark:text-white mt-1">
-                            {(patient.latest_risk_score * 100).toFixed(1)}%
+                            {(patient.latest_risk_score * 100).toFixed(4)}%
                           </p>
                         </div>
                       </div>

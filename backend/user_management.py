@@ -431,7 +431,9 @@ class UserManager:
         finally:
             await conn.close()
 
-# Initialize user manager
+# Create user manager instance
+ADMIN_DEFAULT_PASSWORD = os.getenv("ADMIN_DEFAULT_PASSWORD", "admin123456")
+
 user_manager = UserManager(
     db_url=os.getenv("DATABASE_URL"),
     jwt_secret=os.getenv("JWT_SECRET_KEY")
@@ -455,7 +457,7 @@ async def create_admin_user():
     admin_request = CreateUserRequest(
         username="admin",
         email="admin@healthcare.com",
-        password="admin123456",  # Should be changed immediately
+        password=ADMIN_DEFAULT_PASSWORD,  # Set from environment variable
         full_name="System Administrator",
         role=UserRole.ADMIN,
         department="IT"

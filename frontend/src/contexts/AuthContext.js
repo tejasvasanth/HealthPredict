@@ -15,6 +15,9 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [token, setToken] = useState(localStorage.getItem('token'));
+  const [hasCompletedAssessment, setHasCompletedAssessment] = useState(
+    localStorage.getItem('hasCompletedAssessment') === 'true'
+  );
 
   // Configure axios defaults
   useEffect(() => {
@@ -79,9 +82,16 @@ export function AuthProvider({ children }) {
   const logout = () => {
     setUser(null);
     setToken(null);
+    setHasCompletedAssessment(false);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    localStorage.removeItem('hasCompletedAssessment');
     delete axios.defaults.headers.common['Authorization'];
+  };
+
+  const markAssessmentCompleted = () => {
+    setHasCompletedAssessment(true);
+    localStorage.setItem('hasCompletedAssessment', 'true');
   };
 
   const value = {
@@ -89,7 +99,9 @@ export function AuthProvider({ children }) {
     token,
     login,
     logout,
-    loading
+    loading,
+    hasCompletedAssessment,
+    markAssessmentCompleted
   };
 
   return (

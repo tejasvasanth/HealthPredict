@@ -113,7 +113,7 @@ const HealthResults = ({ assessment, onBack, onDownloadReport }) => {
 
     pdf.setFontSize(12);
     pdf.setFont('helvetica', 'normal');
-    pdf.text(`Deterioration Score: ${assessment.deterioration_score_90_day?.percentage || 0}%`, margin, yPosition);
+    pdf.text(`Deterioration Score: ${(assessment.deterioration_score_90_day?.probability || 0).toFixed(4)}`, margin, yPosition);
     yPosition += 10;
     pdf.text(`Risk Level: ${assessment.deterioration_score_90_day?.level || 'Unknown'}`, margin, yPosition);
     yPosition += 10;
@@ -377,7 +377,7 @@ const HealthResults = ({ assessment, onBack, onDownloadReport }) => {
         {/* Current Probability Display */}
         <div className="text-center mb-6">
           <div className="text-4xl font-bold mb-2" style={{color: assessment.deterioration_score_90_day?.color === 'green' ? '#22c55e' : assessment.deterioration_score_90_day?.color === 'yellow' ? '#f59e0b' : '#ef4444'}}>
-            {((assessment.deterioration_score_90_day?.probability || assessment.risk_probability) * 100).toFixed(1)}%
+            {((assessment.deterioration_score_90_day?.probability || assessment.risk_probability) * 100).toFixed(4)}%
           </div>
           <div className="text-sm text-gray-500">Current 90-Day Risk Probability</div>
           <div className="text-xs text-gray-400 mt-1">Last updated: {new Date().toLocaleString()}</div>
